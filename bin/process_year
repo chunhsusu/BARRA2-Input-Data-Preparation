@@ -1,0 +1,31 @@
+#! /bin/bash
+# Written by Imtiaz Dharssi
+
+
+#. ./um_env_setup
+
+#export PYTHONPATH=$PYTHONPATH:/g/data/du7/barra2/lib/python3.6/site-packages
+#export ec_spread=/g/data/hd50/hxy599/land/spread
+#export PATH=$PATH:/g/data/hd50/hxy599/land/spread/
+
+set -uex
+
+yy=$1
+mm=$2
+hh=$3
+
+dir=${ec_spread}
+
+cd $dir/$yy
+
+#hh="00 06 12 18"
+#for i in $hh; do
+	grib_copy er5_${hh}_${yy}${mm}.grib "[dataDate]${hh}_er5.grib"
+	f=`ls ${yy}${mm}??${hh}_er5.grib`
+	for j in $f; do
+		k=`echo $j | cut -c1-10`
+		mkdir -p $k
+		mv $j $k/er5.grib 
+	done
+#done
+

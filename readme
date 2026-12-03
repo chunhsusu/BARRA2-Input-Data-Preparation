@@ -1,0 +1,16 @@
+The purpose of the suite is to download the ERA5 EDA data, which is one of the data needed to drive BARRA-RE2.
+
+I generally run the suite with,
+/home/548/chs548/roses/u-cb289/opt/rose-suite-eda.conf  to download the ERA5 EDA data on monthly basis.
+or,
+Run with
+/home/548/chs548/roses/u-cb289/opt/rose-suite-hres-sst.conf to download the ERA5 SST data.
+or,
+Run with
+opt/rose-suite-er5-soil.conf to download the ERA5 soil data.
+
+with the cylc8:
+cylc install -O eda --workflow-name cb289-eda-202501.cylc8.r1
+cylc install -O hres-sst --workflow-name cb289-hres-sst-202501.cylc8.r1
+cylc install -O er5-soil --workflow-name cb289-er5-soil-202501.cylc8.r1
+cylc install -O ibtracs --workflow-name cb289-ibtracs-202501.cylc8.r1

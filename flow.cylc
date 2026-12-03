@@ -1,0 +1,516 @@
+#!jinja2
+
+#----------------------------------------------------------------------------------------------------------
+#                                               ROSE COMMANDS
+#----------------------------------------------------------------------------------------------------------
+{% set TASK_HOOK_NORMAL_COMMAND = "rose suite-hook" %}
+{% set TASK_HOOK_EXCEPTION_COMMAND = "rose suite-hook --mail" %}
+{% set TASK_HOOK_MAIL_COMMAND = "rose suite-hook --mail" %}
+{% set TASK_RUN_COMMAND = 'rose task-run --verbose' %}
+
+#----------------------------------------------------------------------------------------------------------
+#                                               ROSE COMMANDS
+#----------------------------------------------------------------------------------------------------------
+# site dependent - nci
+{% set CLASS_SERIAL = "express" %}
+{% set CLASS_SHARED = "express" %}
+{% set HPC_METHOD = "pbs" %}
+{% set LINUX_HOST = XC_HPC_HOST %}
+{% set EXTRACT_HOST = "localhost" %}
+{% set LOCAL_METHOD = "background" %}
+{% set XC_HPC_HOST = XC_HPC_HOST | default("$(rose host-select 'gadi.nci.org.au')") %}
+
+{% if DO_ER5_SOIL == true %}
+{% set ER5_HOURS = ER5_HOURS.split() %}
+{% endif %}
+
+[scheduler]
+    UTC mode = True
+    [[events]]
+        stall timeout handlers = rose suite-hook --mail --shutdown
+        stall timeout = P1D                       # 1 day.
+
+[scheduling]
+    initial cycle point = {{ START_CYCLE }}
+    {% if END_CYCLE is defined %}
+    final cycle point   = {{ END_CYCLE }}
+    {% endif %}
+    runahead limit = P2
+    cycling mode = gregorian
+
+    [[graph]]
+        R1 = """
+                    {% if DO_SFC == true %}
+                    get_sfc_monthly => archive
+                        {% if QC %}
+                        get_sfc_monthly => qc_sfc => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_ML == true %}
+                    get_ml_daily => archive
+                        {% if QC %}
+                        get_ml_daily => qc_ml => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_PL == true %}
+                    get_pl_daily => archive
+                        {% if QC %}
+                        get_pl_daily => qc_pl => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_SEA == true %}
+                    get_sstice_monthly => archive
+                        {% if QC %}
+                        get_sstice_monthly => qc_sstice => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_LAND == true %}
+                    get_land_monthly => archive
+                        {% if QC %}
+                        get_land_monthly => qc_land => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_LANDFORCING == true %}
+                    get_landforcing_monthly => archive
+                        {% if QC %}
+                        get_landforcing_monthly => qc_landforcing => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_SOIL == true %}
+                    get_soil_monthly => archive
+                        {% if QC %}
+                        get_soil_monthly => qc_soil => archive
+                        {% endif %}   
+                    {% endif %}
+
+                    {% if DO_ASCAT == true %}
+                    get_ascat_daily 
+                        {% if DO_ASCAT_PP == true %}
+                            get_ascat_daily => ascat_postproc
+                        {% endif %}
+                    {% endif %}
+
+                    """
+
+        T00 = """
+                    {% if DO_ML == true %}
+                    get_ml_daily => archive
+                        {% if QC %}
+                        get_ml_daily => qc_ml => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_PL == true %}
+                    get_pl_daily => archive
+                        {% if QC %}
+                         get_pl_daily => qc_pl => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_ASCAT == true %}
+                    get_ascat_daily
+                        {% if DO_ASCAT_PP == true %}
+                            get_ascat_daily => ascat_postproc
+                        {% endif %}
+                    #archive_ascat[-P1D] => archive_ascat
+                    {% endif %}
+                    
+                    """
+        # on the 1st of every month
+        01T00 = """
+                    {% if DO_SFC == true %}
+                    get_sfc_monthly => archive
+                        {% if QC %}
+                        get_sfc_monthly => qc_sfc => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_SEA == true %}
+                    get_sstice_monthly => archive
+                        {% if QC %}
+                        get_sstice_monthly => qc_sstice => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_LAND == true %}
+                    get_land_monthly => archive
+                        {% if QC %}
+                        get_land_monthly => qc_land => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_LANDFORCING == true %}
+                    get_landforcing_monthly => archive
+                        {% if QC %}
+                        get_landforcing_monthly => qc_landforcing => archive
+                        {% endif %}
+                    {% endif %}
+
+                    {% if DO_SOIL == true %}
+                    get_soil_monthly => archive
+                        {% if QC %}
+                        get_soil_monthly => qc_soil => archive
+                        {% endif %}
+                    {% endif %}
+                    """
+            {% if DO_ER5_SOIL == true %}
+            P1M = """
+                    {% for ER5_HOUR in ER5_HOURS %}
+                        er5_download_{{ER5_HOUR}} => er5_download_done
+                    {% endfor %}
+                    {% for ER5_HOUR in ER5_HOURS %}
+                        er5_download_done => process_year_{{ER5_HOUR}} => process_year_done
+                    {% endfor %}
+                    {% for ER5_HOUR in ER5_HOURS %}
+                        process_year_done => er5_loop_{{ER5_HOUR}} => er5_loop_done
+                    {% endfor %}
+            """
+            {% endif %}
+            {% if DO_IBTRACS == true %}
+            P1M = """
+                ibtracs_download => convert_ibtracs => merge_ibtracs
+            """
+            {% endif %}
+[runtime]
+[runtime]
+    [[root]]
+        env-script = "eval $(rose task-env)"
+        script = "{{TASK_RUN_COMMAND}} ${TASK_RUN_EXTRA_OPTS:-}"
+            platform = gadi_pbs
+            submission retry delays = 10*PT30S, PT10M, PT1H
+            execution retry delays = 4*PT30S, 4*PT1H
+        [[[events]]]
+            succeeded handlers          = "{{TASK_HOOK_NORMAL_COMMAND}}"
+            failed handlers             = "{{TASK_HOOK_EXCEPTION_COMMAND}}"
+            submission failed handlers  = "{{TASK_HOOK_EXCEPTION_COMMAND}}"
+            submission timeout handlers = "{{TASK_HOOK_EXCEPTION_COMMAND}}"
+            execution timeout handlers  = "{{TASK_HOOK_EXCEPTION_COMMAND}}"
+            execution timeout = PT3H
+            submission timeout = P1D
+        [[[directives]]]
+            -S = /bin/bash
+            -W umask = 0022
+            -P = {{ PROJECT }}
+            -l storage = scratch/{{PROJECT}}+gdata/{{PROJECT}}+gdata/access+gdata/du7+scratch/hd50+gdata/hd50+scratch/tp28+gdata/tp28+gdata/hr22+gdata/vx53
+
+    [[GET]]
+        pre-script = """
+                     module use ~access/modules
+                     module use /g/data/access/ngm/modules
+                     module load analysis3/21.10
+                     export PYTHONPATH=/g/data/hd50/barra2/lib/python3.9/site-packages
+                     #module load eccodes/2.18.0
+                     #module load cdo/1.9.8
+                     #module load netcdf/4.7.3
+
+                     #ulimit -s unlimited
+                     #ulimit -c unlimited
+                     """
+            submission retry delays = 4*PT30S, PT10M
+            execution retry delays = 4*PT30S, PT1H
+        [[[environment]]]
+            {% if DO_ER5_SOIL == true %}
+            ec_spread = {{EC_SPREAD_DIR}}
+            {% endif %}
+                     
+
+    [[ARCH]]
+
+    [[LOCAL]]
+        platform = gadi_background
+
+    [[HPC_LOCAL]]
+        platform = gadi_background
+
+    [[HPC_XC40]]
+        platform = gadi_pbs 
+        [[[directives]]]
+            -q = {{ CLASS_SHARED }}
+            -P = {{ PROJECT }}
+            -l storage = scratch/{{PROJECT}}+gdata/{{PROJECT}}+gdata/access+gdata/du7+scratch/hd50+gdata/hd50+gdata/hr22+gdata/vx53
+            -l mem = 5G
+            -l ncpus = 1
+
+    [[HPC_LONGCLOCK]]
+        inherit = HPC_XC40
+        [[[directives]]]
+            -l walltime = 05:00:00
+    
+    [[HPC_MEDCLOCK]]
+        inherit = HPC_XC40
+        [[[directives]]]
+            -l walltime = 01:00:00
+
+    [[get_sfc_monthly]]
+        inherit = GET, HPC_LOCAL
+        script = python $CYLC_SUITE_RUN_DIR/bin/retrieve_era5_sfc.py --year ${YEAR} --month ${MONTH} --time ${TIME} --area ${AREA} --grid ${GRID} --outfile ${OUTFILE} {{ ('--ensemble' if EDA else '') + (' --ensemblemean' if EDA_MEAN else '')}}
+        [[[meta]]]
+            title = "get monthly single-level era5 data for default set of parameters"
+        [[[environment]]]
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            TIME = {{ VALID_HRS }}
+            AREA = {{ AREA }}
+            GRID = {{ GRID }}
+            OUTFILE = $ROSE_DATAC/era5_sfc_${YEAR}${MONTH}.grib
+    
+    [[get_soil_monthly]]
+        inherit = GET, HPC_LOCAL
+        script = python $CYLC_SUITE_RUN_DIR/bin/retrieve_era5_sfc.py --year ${YEAR} --month ${MONTH} --time ${TIME} --area ${AREA} --grid ${GRID} --outfile ${OUTFILE} --param volumetric_soil_water_layer_1/volumetric_soil_water_layer_2/volumetric_soil_water_layer_3/volumetric_soil_water_layer_4/soil_temperature_level_1/soil_temperature_level_2/soil_temperature_level_3/soil_temperature_level_4 {{ ('--ensemble' if EDA else '') + (' --ensemblemean' if EDA_MEAN else '')}}
+        [[[meta]]]
+            title = "get monthly single-level era5 data for soil mois and soil temp."
+        [[[environment]]]
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            TIME = {{ VALID_HRS }}
+            AREA = {{ AREA }}
+            GRID = {{ GRID }}
+            OUTFILE = $ROSE_DATAC/era5_soil_${YEAR}${MONTH}.grib
+
+    [[get_land_monthly]]
+        inherit = GET, HPC_LOCAL
+        script = python $CYLC_SUITE_RUN_DIR/bin/retrieve_era5_sfc.py --year ${YEAR} --month ${MONTH} --time ${TIME} --area ${AREA} --grid ${GRID} --outfile ${OUTFILE} --era5land --param volumetric_soil_water_layer_1/volumetric_soil_water_layer_2/volumetric_soil_water_layer_3/volumetric_soil_water_layer_4 
+        [[[meta]]]
+            title = "get monthly era5-land data for default set of parameters"
+        [[[environment]]]
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            TIME = {{ VALID_HRS }}
+            AREA = {{ AREA }}
+            GRID = {{ GRID }}
+            OUTFILE = $ROSE_DATAC/era5_land_${YEAR}${MONTH}.grib
+
+    [[get_landforcing_monthly]]
+        inherit = GET, HPC_LOCAL
+        script = python $CYLC_SUITE_RUN_DIR/bin/retrieve_era5_sfc.py --year ${YEAR} --month ${MONTH} --time ${TIME} --area ${AREA} --grid ${GRID} --outfile ${OUTFILE} --era5land --param 10m_u_component_of_wind/10m_v_component_of_wind/2m_dewpoint_temperature/2m_temperature/surface_pressure/surface_solar_radiation_downwards/surface_thermal_radiation_downwards/total_precipitation
+        [[[meta]]]
+            title = "get monthly era5-land forcing data for default set of parameters"
+        [[[environment]]]
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            TIME = {{ VALID_HRS }}
+            AREA = {{ AREA }}
+            GRID = {{ GRID }}
+            OUTFILE = $ROSE_DATAC/era5_landforcing_${YEAR}${MONTH}.grib
+
+    [[get_sstice_monthly]]
+        inherit = GET, HPC_LOCAL
+        script = python $CYLC_SUITE_RUN_DIR/bin/retrieve_era5_sfc.py --year ${YEAR} --month ${MONTH} --time ${TIME} --area ${AREA} --grid ${GRID} --outfile ${OUTFILE} --param sea_ice_cover/sea_surface_temperature {{ ('--ensemble' if EDA else '') + (' --ensemblemean' if EDA_MEAN else '')}}
+        [[[meta]]]
+            title = "get monthly single-level sst and sice era5 data"
+        [[[environment]]]
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            TIME = {{ VALID_HRS }}
+            AREA = {{ AREA }}
+            GRID = {{ GRID }}
+            OUTFILE = $ROSE_DATAC/era5_sstice_${YEAR}${MONTH}.grib
+   
+    [[get_ml_daily]]
+        inherit = GET, HPC_LOCAL
+        script = python $CYLC_SUITE_RUN_DIR/bin/retrieve_era5_ml.py --date ${DATE} --time ${TIME} --area ${AREA} --grid ${GRID} --outfile ${OUTFILE}
+        [[[meta]]]
+            title = "get daily model-level era5 data for default set of parameters at all 137 levels"
+        [[[environment]]]
+            DATE = $(rose date -c --print-format='%Y%m%d')
+            TIME = {{ VALID_HRS }}
+            AREA = {{ AREA }}
+            GRID = {{ GRID }}
+            OUTFILE = $ROSE_DATAC/era5_ml_${YEAR}${MONTH}${DAY}.grib
+             
+    [[get_pl_daily]]
+        inherit = GET, HPC_LOCAL
+        script = python $CYLC_SUITE_RUN_DIR/bin/retrieve_era5_pl.py --year ${YEAR} --month ${MONTH} --day ${DAY} --time ${TIME} --area ${AREA} --grid ${GRID} --outfile ${OUTFILE} {{ ('--ensemble' if EDA else '') + (' --ensemblemean' if EDA_MEAN else '')}}
+        [[[meta]]]
+            title = "get daily pressure-level era5 data for default set of parameters at all 37 levels"
+        [[[environment]]]
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            DAY = $(rose date -c --print-format='%d')
+            TIME = {{ VALID_HRS }}
+            AREA = {{ AREA }}
+            GRID = {{ GRID }}
+            OUTFILE = $ROSE_DATAC/era5_pl_${YEAR}${MONTH}${DAY}.grib
+
+    [[get_ascat_daily]]
+        inherit = GET, HPC_LOCAL
+        script = """
+                 mkdir -p ${DEST_DIR} || true;
+                 bash $CYLC_SUITE_RUN_DIR/bin/download_ASCAT_bufr_daily.sh;
+        """
+        [[[meta]]]
+            title = "download ASCAT H29 soil moisture product to desired location"
+        [[[environment]]]
+            DATE = $(rose date -c --print-format='%Y%m%d')
+            FTP_SERVER = "ftphsaf.meteoam.it"
+            FTP_USER = "chunhsu.su@bom.gov.au"
+            FTP_PASS = "A45(A6tl*P7X"
+            FTP_DIR = "/h29/h29_cur_mon_bufr"
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            DEST_DIR = {{ ASCAT_DIR }}/${YEAR}/${MONTH}/${DATE}
+
+    [[ascat_postproc]]
+        inherit = GET, HPC_LOCAL
+        script = """
+            bash $CYLC_SUITE_RUN_DIR/bin/fix_ascat.sh;
+        """
+        [[[meta]]]
+            title = "Organise ASCAT H29 soil moisture data into 6h cycles"
+        [[[environment]]]
+            DAY_FIRST_CYCLE = $(rose date -c --print-format='%Y%m%d00')
+            DAY_LAST_CYCLE = $(rose date -c --print-format='%Y%m%d18')
+            SRC_DIR = {{ ASCAT_DIR }}
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            DEST_DIR = {{ ASCAT_PP_DIR }}/${YEAR}/${MONTH}
+
+    {% set TYPES = ["sfc", "soil", "land", "landforcing", "sstice", "ml", "pl"] %}
+
+    {% for type in TYPES %}
+    [[qc_{{type}}]]
+        inherit = HPC_LOCAL
+        #pre-script = module use /g/data3/hh5/public/modules; module load conda/analysis3
+        pre-script = module use /g/data/access/ngm/modules;  module load analysis3/21.10
+        script = """
+                 python $CYLC_SUITE_RUN_DIR/bin/scan_era5.py --infile $GRIB_FILE --outlog $STATS_LOG
+                 mkdir -p $QC_DIR || true
+                 python $CYLC_SUITE_RUN_DIR/bin/qc_era5_stats.py --csv $STATS_LOG --outdir $QC_DIR --outlog $QC_LOG
+                 """
+        [[[meta]]]
+            title = "QC the downloaded data"
+        [[[environment]]]
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+            DAY = $(rose date -c --print-format='%d')
+            GRIB_FILE = $ROSE_DATAC/era5_{{type}}_*.grib
+            STATS_LOG = $ROSE_DATAC/era5_{{type}}.stats.csv
+            QC_DIR = $ROSE_DATAC/qc/{{type}}
+            QC_LOG = era5_{{type}}.qc.log
+
+    {% endfor %}
+    
+
+    [[archive]]
+        inherit = HPC_LOCAL
+        script = """
+            for t in $TYPES; do
+                if [ ! -f $ROSE_DATAC/era5_${t}_*.done ]; then
+                    continue
+                else
+                    if [ ${t} == sfc ] || [ ${t} == sstice ] || [ ${t} == land ] || [ ${t} == landforcing ] || [ ${t} == soil ]; then
+                        mkdir -p ${OUTDIR}/${t}/${YEAR} || true
+	                mv $ROSE_DATAC/era5_${t}_*.grib ${OUTDIR}/${t}/${YEAR}/
+                    else
+                        mkdir -p ${OUTDIR}/${t}/${YEAR}/${MONTH} || true
+                        mv $ROSE_DATAC/era5_${t}_*.grib ${OUTDIR}/${t}/${YEAR}/${MONTH}/
+                    fi
+                fi
+            done
+            """
+            submission retry delays = 4*PT30S, PT10M
+            execution retry delays = 4*PT30S, PT1H
+        [[[meta]]]
+            title = "move the retrieved data to target directory"
+        [[[environment]]]
+            TYPES = {{ ('sfc' if DO_SFC else '') + (' ml' if DO_ML else '') + (' pl' if DO_PL else '') + (' sstice' if DO_SEA else '') + (' land' if DO_LAND else '') + (' landforcing' if DO_LANDFORCING else '') +  (' soil' if DO_SOIL else '')}} + (' ascat' if DO_ASCAT else '')
+            OUTDIR = {{ ARCH_DIR }}
+            YEAR = $(rose date -c --print-format='%Y')
+            MONTH = $(rose date -c --print-format='%m')
+        [[[directives]]]
+            -l walltime = 00:02:00
+            -l mem = 2G
+
+    {% if DO_ER5_SOIL == true %}
+    [[ER5_DOWNLOAD]]
+        script = """
+        set -x
+        if [[ -f $FILE_OUT ]]; then
+            sz=`du -sh $FILE_OUT | cut -c1-4`
+            if [[ $sz = "1.3G" || $sz = "1.4G" ]]; then
+                echo $FILE_OUT already exists
+                exit 0
+            fi
+        fi
+
+        mkdir -p {{EC_SPREAD_DIR}}/${CYLC_TASK_CYCLE_POINT:0:4}
+        echo Downloading $FILE_OUT
+        python $CYLC_WORKFLOW_RUN_DIR/bin/er5_downloadv2_permonth.py ${CYLC_TASK_CYCLE_POINT:0:4} ${CYLC_TASK_CYCLE_POINT:4:2} $ER5_HOUR $FILE_OUT
+        """
+
+    {% for ER5_HOUR in ER5_HOURS %}
+    [[er5_download_{{ER5_HOUR}}]]
+        inherit = ER5_DOWNLOAD, GET, HPC_LOCAL
+        [[[environment]]]
+            ER5_HOUR = {{ER5_HOUR}}
+            FILE_OUT = {{EC_SPREAD_DIR}}/${CYLC_TASK_CYCLE_POINT:0:4}/er5_{{ER5_HOUR}}_${CYLC_TASK_CYCLE_POINT:0:6}.grib
+    {% endfor %}
+
+    [[er5_download_done]]
+        script = echo "er5_downloads are done"
+
+    {% for ER5_HOUR in ER5_HOURS %}
+    [[process_year_{{ER5_HOUR}}]]
+        inherit = GET, HPC_LOCAL
+        script = process_year ${CYLC_TASK_CYCLE_POINT:0:4} ${CYLC_TASK_CYCLE_POINT:4:2} $ER5_HOUR
+        [[[environment]]]
+            ER5_HOUR = {{ER5_HOUR}}
+    {% endfor %}
+
+    [[process_year_done]]
+        script = echo "process_years are done"
+
+    {% for ER5_HOUR in ER5_HOURS %}
+    [[er5_loop_{{ER5_HOUR}}]]
+        inherit = GET, HPC_LOCAL
+        script = er5_loop_month.sh ${CYLC_TASK_CYCLE_POINT:0:8} {{ER5_HOUR}}
+    {% endfor %}
+
+    [[er5_loop_done]]
+        script = """
+            set -x
+            touch {{EC_SPREAD_DIR}}/${CYLC_TASK_CYCLE_POINT:0:4}/er5_${CYLC_TASK_CYCLE_POINT:0:6}_done
+            rm -f {{EC_SPREAD_DIR}}/${CYLC_TASK_CYCLE_POINT:0:4}/er5_??_${CYLC_TASK_CYCLE_POINT:0:6}.grib
+            find {{EC_SPREAD_DIR}}/${CYLC_TASK_CYCLE_POINT:0:4}/${CYLC_TASK_CYCLE_POINT:0:6}???? -name er5.grib -delete
+            echo "er5_loops are done"
+        """
+    {% endif %}
+            
+    {% if DO_IBTRACS == true %}
+    [[IBTRACS]]
+        [[[environment]]]
+            IBTRACS_RAW_DIR={{IBTRACS_RAW_DIR}}
+            MERGED_DIR={{MERGED_DIR}} 
+            OUTPUT_DIR={{OUTPUT_DIR}} 
+
+    [[ ibtracs_download ]]
+        inherit = IBTRACS, HPC_LOCAL
+        script = """
+            mkdir -p ${IBTRACS_RAW_DIR}
+            curl https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/netcdf/IBTrACS.ALL.v04r01.nc -o ${IBTRACS_RAW_DIR}/IBTrACS.ALL.v04r01.nc.${CYLC_TASK_CYCLE_POINT:0:8} 
+        """
+    
+    [[ convert_ibtracs ]]
+        inherit = IBTRACS, GET, HPC_LOCAL
+        pre-script = module use /g/data/access/ngm/modules; module load analysis3/21.10
+        script = """
+        TSTART="${CYLC_TASK_CYCLE_POINT:0:4}-${CYLC_TASK_CYCLE_POINT:4:2}-01"
+        TEND=$(date -d "$TSTART + 1month - 1day" +%Y-%m-%d)
+        python3 ${CYLC_WORKFLOW_RUN_DIR}/bin/convert_ibtracs2singletrack.py --tstart ${TSTART=} --tend ${TEND} --dbfile ${IBTRACS_RAW_DIR}/IBTrACS.ALL.v04r01.nc.${CYLC_TASK_CYCLE_POINT:0:8} --outdir ${OUTPUT_DIR}/processed_v04r01_${CYLC_TASK_CYCLE_POINT:0:8} 
+        """
+         
+    [[ merge_ibtracs ]]
+        inherit = IBTRACS, HPC_LOCAL
+        script = """
+        mkdir -p ${MERGED_DIR}/${CYLC_TASK_CYCLE_POINT:0:4}
+        echo mv ${OUTPUT_DIR}/processed_v04r01_${CYLC_TASK_CYCLE_POINT:0:8}/${CYLC_TASK_CYCLE_POINT:0:4}/${CYLC_TASK_CYCLE_POINT:4:2} ${MERGED_DIR}/${CYLC_TASK_CYCLE_POINT:0:4}/
+        mv ${OUTPUT_DIR}/processed_v04r01_${CYLC_TASK_CYCLE_POINT:0:8}/${CYLC_TASK_CYCLE_POINT:0:4}/${CYLC_TASK_CYCLE_POINT:4:2} ${MERGED_DIR}/${CYLC_TASK_CYCLE_POINT:0:4}/
+        touch ${MERGED_DIR}/done_${CYLC_TASK_CYCLE_POINT:0:6}_$(date +%Y%m%d)
+        """
+    {% endif %}
